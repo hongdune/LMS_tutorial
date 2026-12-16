@@ -141,7 +141,7 @@ python3 -m venv .venv
 # 선택: torch·numpy가 있어야 하는 tests/test_frontend.py 테스트 9개는 없으면 건너뛴다([dev]에 없다)
 .venv/bin/pip install numpy torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
 
-# 테스트 (현재 111개)
+# 테스트 (현재 119개)
 .venv/bin/pytest
 
 # 런타임 실행 (출력되는 URL/Token을 LMS에 등록)
@@ -345,6 +345,14 @@ python3 -m venv .venv
   - 가짜 업스트림도 실제 프록시처럼 잘못된 토큰에 빈 본문 404를 준다
   - 테스트: Jupyter 404 통과(CLI 없음), 프록시 404 재시도 후 502와 생존 확인 제한, 첫 연결 재시도, 없는 커널 WS(업스트림 WS 시도 0회, 두 번째는 Colab에 묻지 않음), 가짜 procfs로 컨테이너 재시작 감지·헬퍼 재복사, 진단 파서 단위 테스트(`tests/test_colab_diag.py`)
   - 실측(T4, 세션 `lms`): 위 3장 실험, 브리지 경유 실행·커널 유실 진단 로그(실제 값), 없는 커널 WS 0.16초 1011·재시작 없음, CLI 호출 0회
+
+- 2026-12-17 (WSL) Colab CLI 업데이트 알림 끄기
+  - 배경: CLI가 `colab update`를 안내한다. 사용자가 WSL에서 0.8.1로 올리자 OS 키링이 없어 명령마다 "Could not save the OAuth token to the OS keyring" 경고가 나왔다. 0.7.5로 되돌렸다
+  - `install.sh --colab`(`disable_update_check`)이 `~/.config/colab-cli/settings.json`에 `"enable_update_check": false`를 더한다. 다른 설정과 이미 있는 값은 유지하고, JSON 객체로 읽을 수 없으면 건드리지 않고 안내만 한다. 어느 경우에도 설치는 계속된다
+  - **한계**: CLI는 하루 한 번 PyPI를 확인한 뒤 기본값까지 저장한다. 그래서 CLI를 쓴 적이 있는 PC에는 사용자가 고르지 않았어도 `true`가 있고, 설치 스크립트는 바꾸지 않는다(끄는 방법만 출력). `true`가 기본값인지 사용자의 선택인지 파일로는 구분할 수 없다
+  - 테스트: 파일 없음, 다른 설정 있음, 키 있음(true/false), 깨진 JSON(빈 파일·배열·잘못된 인코딩 포함)
+  - 실측(0.7.5, 임시 HOME, `colab status`): 설정이 없으면 PyPI 확인 알림과 캐시된 알림이 모두 나오고, 끄면 `latest_version`이 0.8.1이어도 나오지 않는다
+  - 0.8.1 참고(T4, 사용자 WSL): 브리지 연결과 헬퍼 설치가 됐고, `colab usage`와 `colab stop`은 다시 로그인하지 않고 동작했다. 유휴 자동 반납과 긴 실행은 확인하지 않았다. 고정 버전을 올릴 때 이 둘과 키링 경고를 먼저 확인한다
 
 ### 다음 작업 (WSL, 우선순위 순)
 1. **googlecolab 이슈 초안: 없는 커널로 WS를 열면 컨테이너가 재시작된다**(3장 "런타임 컨테이너 재시작"). 재현 스크립트(직접 연결, 공식 클라이언트 흉내 없음)와 시각을 붙여 사용자에게 넘긴다. 제출은 사용자가 한다

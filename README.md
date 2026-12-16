@@ -16,6 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/hongdune/LMS_tutorial/main/install.
 
 - 설치 위치: `~/.lms-runtime/venv`(lms-kernel), `~/.colab-cli`(Colab CLI 0.7.5, `--colab`일 때), 명령 링크는 `~/.local/bin`. `~/.bashrc`(zsh면 `~/.zshrc`)에 PATH 한 줄을 추가한다. root 계정의 `~/.profile`은 `~/.local/bin`을 PATH에 넣지 않기 때문이다
 - `--colab`이면 `~/.config/colab-cli` 권한을 `700`으로 만든다(아래 경고 참고)
+- `--colab`이면 Colab CLI의 업데이트 알림을 끈다([아래](#colab-cli-버전과-업데이트-알림) 참고)
 - `--origin <LMS 주소>`를 주면 마지막에 그 주소를 넣은 실행 명령을 보여 준다
 - 다시 실행하면 lms-kernel을 최신으로 올린다. 나머지는 그대로 둔다
 - Python이 없거나 venv 모듈이 없으면 설치할 패키지를 안내하고 멈춘다. Colab CLI에는 Python 3.12 이상이 필요하다
@@ -70,9 +71,27 @@ grep -qs 'HOME/.local/bin' ~/.bashrc || echo 'export PATH="$HOME/.local/bin:$PAT
 export PATH="$HOME/.local/bin:$PATH"
 colab version                                        # Version: 0.7.5
 mkdir -p ~/.config/colab-cli && chmod 700 ~/.config/colab-cli
+# 업데이트 알림 끄기 (설정 파일이 이미 있으면 건드리지 않는다)
+[ -e ~/.config/colab-cli/settings.json ] || echo '{"enable_update_check": false}' > ~/.config/colab-cli/settings.json
 ```
 
 </details>
+
+### Colab CLI 버전과 업데이트 알림
+
+**`colab update`를 하지 않는다.** LMS는 Colab CLI 0.7.5로 검증했고 설치 스크립트도 이 버전으로 고정한다. 0.8.1로 올린 WSL에서는 OS 키링이 없어 명령마다 `Could not save the OAuth token to the OS keyring` 경고가 나왔고, `lms-runtime --colab`도 버전이 다르다고 경고했다.
+
+이미 올렸다면 0.7.5로 되돌린다:
+
+```bash
+~/.colab-cli/bin/pip install "google-colab-cli==0.7.5"
+```
+
+같은 이유로 설치 스크립트는 CLI의 업데이트 알림을 끈다. `~/.config/colab-cli/settings.json`에 `"enable_update_check": false`를 넣고 다른 설정은 그대로 둔다.
+
+- 다시 켜기: 이 값을 `true`로 바꾼다. 설치 스크립트를 다시 실행해도 바꾼 값은 유지된다
+- 알림이 계속 나올 때: 이 값이 이미 있으면 설치 스크립트가 바꾸지 않는다. Colab CLI는 하루 한 번 버전을 확인하면서 기본값 `true`를 파일에 저장하므로, 전에 CLI를 쓴 적이 있으면 `true`가 들어 있을 수 있다. 직접 `false`로 바꾼다
+- 파일이 올바른 JSON이 아니면 설치 스크립트는 파일을 건드리지 않고 안내만 출력한다
 
 Colab은 커널이 아니라 런타임(VM) 단위로 컴퓨트 유닛을 쓴다. 페이지를 닫거나 커널을 종료해도 런타임을 반납하기 전까지는 계속 쓰인다. 그래서 브리지는 모든 커널이 **60분** 동안 쉬면 `colab stop`으로 런타임을 자동 반납한다. 실행 중인 커널이 있으면 반납하지 않는다. 시간은 `--idle-timeout <분>`으로 바꾸고, `0`이면 자동 반납을 끈다. 이 설정과 관계없이 Colab은 자체 정책(컴퓨트 유닛 소진, 최대 사용 시간 등)에 따라 런타임을 예고 없이 종료할 수 있다.
 

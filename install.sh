@@ -83,6 +83,7 @@ main() {
         mkdir -p "$HOME/.config/colab-cli"
         chmod 700 "$HOME/.config/colab-cli"
         ok "colab $COLAB_CLI_VERSION, ~/.config/colab-cli 권한 700"
+        disable_update_check "$cpy" "$HOME/.config/colab-cli/settings.json" "$COLAB_CLI_VERSION"
     else
         step "3/4" "Colab CLI: 건너뜀 (Colab을 쓰려면 --colab을 붙여 다시 실행)"
     fi
@@ -123,8 +124,56 @@ main() {
 
 step() { printf '\n\033[1m[%s] %s\033[0m\n' "$1" "$2"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
+note() { printf '  \033[33m!\033[0m %s\n' "$1"; }
 fail() { printf '\n\033[31m설치 실패:\033[0m %s\n' "$1" >&2; exit 1; }
 run() { "$@" 2>&1 | sed 's/^/    /'; return "${PIPESTATUS[0]}"; }
+
+# Turns off the Colab CLI's update notice, which asks students to leave the pinned version.
+# Only adds the key: an existing value, other settings and unreadable files are left alone.
+# The CLI itself saves "enable_update_check": true with its defaults after its daily check,
+# so a kept "true" is common on machines that already used it; say how to turn it off.
+# Never fails the installation.
+disable_update_check() {
+    local py="$1" file="$2" version="$3" shown="~/.config/colab-cli/settings.json" result
+    result="$("$py" -I - "$file" <<'PY'
+import json, os, sys
+
+path, key = sys.argv[1], "enable_update_check"
+try:
+    with open(path, encoding="utf-8") as f:
+        settings = json.load(f)
+except FileNotFoundError:
+    settings = {}
+except (OSError, ValueError, RecursionError):
+    settings = None
+if not isinstance(settings, dict):
+    print("unreadable")
+elif key in settings:
+    print("kept-off" if settings[key] is False else "kept-on")
+else:
+    settings[key] = False
+    text = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(text)
+    print("disabled")
+PY
+    )" 2>/dev/null || result="failed"
+    case "$result" in
+        disabled)
+            ok "Colab CLI 업데이트 알림을 껐습니다 (LMS에서 검증한 $version 버전으로 고정하기 때문)"
+            printf '    다시 켜려면 %s 에서 "enable_update_check"를 true로 바꾸세요.\n' "$shown" ;;
+        kept-off)
+            ok "Colab CLI 업데이트 알림: 이미 꺼져 있음" ;;
+        kept-on)
+            note "Colab CLI 업데이트 알림이 켜져 있습니다. 기존 설정이라 바꾸지 않았습니다."
+            printf '    LMS는 %s 버전으로 검증했으니 알림이 나와도 업데이트하지 마세요.\n' "$version"
+            printf '    알림을 끄려면 %s 에서 "enable_update_check"를 false로 바꾸세요.\n' "$shown" ;;
+        *)
+            note "$shown 을 읽거나 쓸 수 없어 Colab CLI 업데이트 알림을 끄지 못했습니다."
+            printf '    설치에는 문제가 없습니다. LMS는 %s 버전으로 검증했으니 알림이 나와도 업데이트하지 마세요.\n' "$version"
+            printf '    알림을 끄려면 이 파일의 내용을 고쳐 "enable_update_check": false 를 넣으세요.\n' ;;
+    esac
+}
 
 # Sets FOUND_PY to the first python3 >= 3.<minor> that can create a venv. Sets NO_VENV to
 # a new-enough python3 whose venv module is missing (Ubuntu ships it as pythonX.Y-venv).

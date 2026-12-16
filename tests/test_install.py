@@ -3,6 +3,7 @@
 Installs this checkout with --source, so it needs network access for the dependencies.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -65,6 +66,55 @@ def test_reports_missing_venv_module(tmp_path):
 def test_rejects_unknown_option(tmp_path):
     result = _run(tmp_path, "--bogus")
     assert result.returncode == 1 and "--bogus" in result.stderr
+
+
+def _disable_update_check(settings: Path) -> str:
+    """Run only that function of install.sh, under the same shell options as main()."""
+    functions = SCRIPT.read_text().removesuffix('main "$@"\n')
+    assert functions != SCRIPT.read_text()
+    result = subprocess.run(
+        ["bash", "-s", "--", sys.executable, str(settings), "0.7.5"],
+        input=functions + 'set -euo pipefail\ndisable_update_check "$@"\necho finished\n',
+        capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0 and result.stdout.endswith("finished\n"), result.stdout + result.stderr
+    return result.stdout
+
+
+def test_update_check_is_disabled_when_there_is_no_settings_file(tmp_path):
+    settings = tmp_path / "settings.json"
+    output = _disable_update_check(settings)
+    assert json.loads(settings.read_text()) == {"enable_update_check": False}
+    assert settings.stat().st_mode & 0o777 == 0o600
+    assert "알림을 껐습니다" in output and "0.7.5" in output and "다시 켜려면" in output
+
+    before = settings.read_bytes()
+    assert "이미 꺼져 있음" in _disable_update_check(settings)
+    assert settings.read_bytes() == before
+
+
+def test_update_check_keeps_other_settings(tmp_path):
+    settings = tmp_path / "settings.json"
+    other = {"update_url": "https://example.test/한글", "latest_version": "0.8.1", "future": {"a": [1, None]}}
+    settings.write_text(json.dumps(other))
+    assert "알림을 껐습니다" in _disable_update_check(settings)
+    assert json.loads(settings.read_text()) == {**other, "enable_update_check": False}
+
+
+@pytest.mark.parametrize("value, message", [("true", "바꾸지 않았습니다"), ("false", "이미 꺼져 있음")])
+def test_update_check_keeps_an_existing_value(tmp_path, value, message):
+    settings = tmp_path / "settings.json"
+    original = f'{{"enable_update_check":{value},   "latest_version": "0.8.1"}}'
+    settings.write_text(original)
+    assert message in _disable_update_check(settings)
+    assert settings.read_text() == original
+
+
+@pytest.mark.parametrize("content", [b'{"enable_update_check": tru', b"", b"[]", b"\xff\xfe"])
+def test_update_check_leaves_unreadable_settings_alone(tmp_path, content):
+    settings = tmp_path / "settings.json"
+    settings.write_bytes(content)
+    assert "끄지 못했습니다" in _disable_update_check(settings)
+    assert settings.read_bytes() == content
 
 
 def test_colab_cli_version_matches_the_bridge_pin():
