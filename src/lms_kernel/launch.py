@@ -260,6 +260,7 @@ def main() -> None:
         help=f"LMS site origin allowed to connect (default: {DEFAULT_ORIGIN}); also prints a connect link",
     )
     parser.add_argument("--port", type=int, default=8888)
+    parser.add_argument("--workspace", action="store_true", help="노트북 저장, 로컬 실행, 선택형 Colab 통합")
     parser.add_argument(
         "--idle-timeout",
         type=int,
@@ -311,6 +312,16 @@ def main() -> None:
         args.origin = DEFAULT_ORIGIN
     if args.idle_timeout is not None and args.idle_timeout < 0:
         parser.error("--idle-timeout must be 0 or greater")
+
+    if args.workspace:
+        if args.colab or args.colab_config:
+            parser.error("--workspace에서는 화면에서 Colab을 선택하세요.")
+        from .workspace_runtime import launch_workspace
+        try:
+            launch_workspace(args)
+        except (OSError, ValueError, RuntimeError) as error:
+            parser.error(str(error))
+        return
 
     token = secrets.token_urlsafe(32)
     if args.colab:

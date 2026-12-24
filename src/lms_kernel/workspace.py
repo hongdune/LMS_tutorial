@@ -107,28 +107,45 @@ class Handler(BaseHTTPRequestHandler):
         payload = b""
         etag = None
         try:
-            if not allowed or self.path != "/lms/workspace/" + server.book.path.stem:
+            if not allowed:
+                raise Failure(404)
+            action = {"/lms/compute": "status", "/lms/compute/start": "start",
+                      "/lms/compute/stop": "stop"}.get(self.path)
+            name = self.path.removeprefix("/lms/workspace/")
+            if action:
+                if not server.compute or self.command not in ("OPTIONS", "GET" if action == "status" else "POST"):
+                    raise Failure(404)
+            elif (not self.path.startswith("/lms/workspace/") or self.command == "POST"
+                  or not BOOK.fullmatch(name)
+                  or (server.book and name != server.book.path.stem)
+                  or (not server.book and not re.fullmatch(r"lab-[A-Za-z0-9_-]+-[a-f0-9]{24}", name))):
                 raise Failure(404)
             if self.command == "OPTIONS":
                 status = 204
             else:
                 auth = self.headers.get("Authorization", "").encode()
-                if not secrets.compare_digest(auth, ("token " + server.token).encode()):
+                if not secrets.compare_digest(auth, ("token " + (server.control_token if action else server.token)).encode()):
                     raise Failure(403)
-                if self.command == "GET":
-                    raw = server.book.read()
-                    status = 200 if raw is not None else 204
-                    payload = raw or b""
+                if action:
+                    payload = json.dumps(server.compute.request(action)).encode()
+                    status = 200
                 else:
-                    size = int(self.headers.get("Content-Length", "-1"))
-                    if size < 1 or size > LIMIT:
-                        raise Failure(413)
-                    raw = self.rfile.read(size)
-                    if len(raw) != size:
-                        raise Failure(400)
-                    server.book.save(raw, self.headers.get("If-Match"))
-                    status = 204
-                etag = revision(raw)
+                    book = server.book or Book(server.root, name)
+                    book.lock = server.write_lock
+                    if self.command == "GET":
+                        raw = book.read()
+                        status = 200 if raw is not None else 204
+                        payload = raw or b""
+                    else:
+                        size = int(self.headers.get("Content-Length", "-1"))
+                        if size < 1 or size > LIMIT:
+                            raise Failure(413)
+                        raw = self.rfile.read(size)
+                        if len(raw) != size:
+                            raise Failure(400)
+                        book.save(raw, self.headers.get("If-Match"))
+                        status = 204
+                    etag = revision(raw)
         except Failure as e:
             status = e.args[0]
         except ValueError:
@@ -138,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         if allowed:
             self.send_header("Access-Control-Allow-Origin", server.origin)
-            self.send_header("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match")
             self.send_header("Access-Control-Expose-Headers", "ETag")
             self.send_header("Access-Control-Allow-Private-Network", "true")
@@ -150,15 +167,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    do_OPTIONS = do_GET = do_PUT = handle_book
+    do_OPTIONS = do_GET = do_PUT = do_POST = handle_book
 
 
-def make_server(root, name, origin, port=8890):
+def make_server(root, name, origin, port=8890, compute=None):
     parsed = urlsplit(origin)
     if parsed.scheme not in ("http", "https") or not parsed.hostname or origin != f"{parsed.scheme}://{parsed.netloc}":
         raise ValueError("LMS 주소를 확인하세요.")
-    book = Book(root, name)
+    book = Book(root, name) if name is not None else None
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.root = root
+    server.write_lock = threading.Lock()
+    server.compute = compute
+    server.control_token = secrets.token_urlsafe(32)
     server.origin = origin
     server.book = book
     server.token = secrets.token_urlsafe(32)

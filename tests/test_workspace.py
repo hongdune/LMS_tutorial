@@ -89,3 +89,85 @@ def test_failed_write_keeps_original(tmp_path, monkeypatch):
         book.save(data("new"), revision(data("old")))
     assert book.read() == data("old")
     assert list(tmp_path.iterdir()) == [book.path]
+
+
+def test_workspace_capabilities(tmp_path):
+    from lms_kernel.workspace_runtime import Compute
+
+    compute = Compute(ORIGIN, "/missing/colab")
+    with make_server(tmp_path, None, ORIGIN, 0, compute) as server:
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,))
+        thread.start()
+
+        def call(path, token, method="GET", body=None, origin=ORIGIN):
+            conn = HTTPConnection(*server.server_address, timeout=2)
+            headers = {"Origin": origin, "Authorization": "token " + token, "If-Match": '"new"'}
+            conn.request(method, path, body, headers)
+            r = conn.getresponse()
+            result = r.status, r.read()
+            conn.close()
+            return result
+
+        try:
+            book = "/lms/workspace/lab-localhost-demo-" + "a"*24
+            control = "/lms/compute"
+            assert call(book, server.control_token)[0] == 403
+            assert call(control, server.token)[0] == 403
+            assert call(control, server.control_token, origin="https://wrong.test")[0] == 404
+            assert call(control + "/start", server.control_token)[0] == 404
+            assert call(control + "/start", server.control_token, "POST")[0] == 503
+            assert call(book + ".bak", server.token)[0] == 404
+            assert call(book, server.token, "PUT", data("A"))[0] == 204
+            assert call(book[:-1] + "b", server.token)[0] == 204
+            assert call(book, server.token) == (200, data("A"))
+            code, payload = call(control, server.control_token)
+            assert code == 200 and json.loads(payload)["state"] == "idle"
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_managed_session_lifecycle(monkeypatch):
+    """No real CLI, GPU, or external network, even when Colab is installed."""
+    from lms_kernel import workspace_runtime as module
+
+    compute = module.Compute(ORIGIN, "/missing/colab")
+    compute.cli = "mock-colab"
+    commands = []
+    ready = threading.Event()
+
+    class Process:
+        returncode = 0
+
+        def __init__(self, argv, **kwargs):
+            commands.append(argv)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def poll(self):
+            return self.returncode
+
+    async def serve():
+        with compute.lock:
+            compute.state = "ready"
+        ready.set()
+        compute.cancel.wait(3)
+
+    monkeypatch.setattr(module.subprocess, "Popen", Process)
+    monkeypatch.setattr(module.subprocess, "run", Process)
+    monkeypatch.setattr(compute, "_serve", serve)
+    monkeypatch.setattr(compute, "_check_port", lambda: None)
+    assert not commands and compute.request("status")["state"] == "idle"
+    name = compute.request("start")["session"]
+    assert ready.wait(2)
+    with pytest.raises(module.Failure):
+        compute.request("start")
+    assert compute.request("stop")["state"] == "stopping"
+    compute.close()
+    assert commands == [["mock-colab", "new", "-s", name, "--gpu", "T4"],
+                        ["mock-colab", "stop", "-s", name]]
+    assert compute.state == "idle"
