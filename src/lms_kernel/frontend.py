@@ -31,7 +31,7 @@ from typing import Any, Optional
 
 from . import __version__
 
-CONTRACT_VERSION = "0.14"
+CONTRACT_VERSION = "0.15"
 SCHEMA_VERSION = 1
 
 MAX_VARIABLES = 200
@@ -376,3 +376,21 @@ def module_tree(name: str) -> Result:
     root = _tree(name, value, 0)
     root.setdefault("truncated", False)
     return Result({"version": SCHEMA_VERSION, **root})
+
+
+def workspace_dir(name: str, remote: int) -> Result:
+    """Set the initial working directory once per task and kernel, preserving later %cd."""
+    from . import workspace_files as files
+
+    path = files.folder(files.root_for(remote), name)
+    if getattr(workspace_dir, "_current", None) != path:
+        os.chdir(path)
+        workspace_dir._current = path
+    return Result({"version": SCHEMA_VERSION, "path": str(path)})
+
+
+def workspace_files(name: str, body: str) -> Result:
+    import json
+    from . import workspace_files as files
+
+    return Result({"version": SCHEMA_VERSION, **files.file_request(files.root_for(True), name, json.loads(body))})

@@ -110,6 +110,12 @@ def test_workspace_capabilities(tmp_path):
 
         try:
             book = "/lms/workspace/lab-localhost-demo-" + "a"*24
+            files = book.replace("/workspace/", "/files/")
+            body = json.dumps({"op":"list", "dir":[]}).encode()
+            assert call(files, server.control_token, "POST", body)[0] == 403
+            assert call(files, server.token, "POST", body, origin="https://other.invalid")[0] == 404
+            code, listing = call(files, server.token, "POST", body)
+            assert code == 200 and json.loads(listing) == {"entries": []}
             control = "/lms/compute"
             assert call(book, server.control_token)[0] == 403
             assert call(control, server.token)[0] == 403
@@ -171,3 +177,52 @@ def test_managed_session_lifecycle(monkeypatch):
     assert commands == [["mock-colab", "new", "-s", name, "--gpu", "T4"],
                         ["mock-colab", "stop", "-s", name]]
     assert compute.state == "idle"
+
+
+def test_attachment_folder_and_kernel(tmp_path, monkeypatch):
+    import os
+    from lms_kernel import frontend, workspace_files
+
+    name = "lab-localhost-demo-" + "a" * 24
+    pc, vm = tmp_path / "pc", tmp_path / "vm"
+    monkeypatch.setattr(workspace_files, "root_for", lambda remote: vm if remote else pc)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(frontend.workspace_dir, "_current", None, raising=False)
+    frontend.workspace_dir(name, 0)
+    assert os.getcwd() == str(pc / name)
+    req = {"op": "upload", "name": "데이터.csv", "data": "YSxiCg==", "dir": []}
+    assert workspace_files.file_request(pc, name, req) == {"ok": True}
+    assert (pc / name / "데이터.csv").read_bytes() == b"a,b\n"
+    assert "error" in workspace_files.file_request(pc, name, {**req, "data": ""})
+    frontend.workspace_dir(name, 1)
+    assert os.getcwd() == str(vm / name)
+    assert frontend.workspace_files(name, json.dumps({"op": "list", "dir": []})).data["entries"] == []
+    assert frontend.workspace_files(name, json.dumps(req)).data["ok"]
+    assert frontend.workspace_files(name, json.dumps({**req, "op":"read"})).data["data"] == req["data"]
+
+
+def test_attachment_operations(tmp_path):
+    from lms_kernel.workspace_files import file_request
+
+    name = "lab-localhost-demo-" + "b" * 24
+
+    def run(op, leaf="", path=None, **options):
+        return file_request(tmp_path, name, {"op":op, "dir":path or [], "name":leaf, **options})
+
+    assert run("mkdir", "data")["ok"]
+    assert run("upload", "a", ["data"], data="QQ==")["ok"]
+    assert "error" in run("delete", "data")
+    assert run("rename", "a", ["data"], target="b")["ok"]
+    assert run("read", "b", ["data"])["data"] == "QQ=="
+    assert run("upload", "a", ["data"], data="")["ok"]
+    assert "error" in run("rename", "a", ["data"], target="b")
+    assert "error" in run("list", path=[".."])
+    assert "error" in run("read", "/etc/hosts")
+    assert "error" in run("rename", "data", target="../elsewhere")
+    assert "error" in run("upload", ".hidden", data="")
+    (tmp_path / name / "link").symlink_to(tmp_path)
+    assert "error" in run("list", path=["link"])
+    assert [i["name"] for i in run("list")["entries"]] == ["data"]
+    assert run("delete", "a", ["data"])["ok"]
+    assert run("delete", "b", ["data"])["ok"]
+    assert run("delete", "data")["ok"]

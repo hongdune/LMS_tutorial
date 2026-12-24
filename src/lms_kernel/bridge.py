@@ -89,6 +89,7 @@ ID = r"[A-Za-z0-9_-]+"
 HELPER_FILES = (
     ("lms_kernel", "__init__.py"),
     ("lms_kernel", "frontend.py"),
+    ("lms_kernel", "workspace_files.py"),
     ("lms_kernel", "viz.py"),
     ("lms_viz", "__init__.py"),
 )

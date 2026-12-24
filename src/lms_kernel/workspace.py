@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .workspace_files import file_request, valid_name
+
 LIMIT = 32 * 1024 * 1024
 BOOK = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}")
 
@@ -112,13 +114,18 @@ class Handler(BaseHTTPRequestHandler):
             action = {"/lms/compute": "status", "/lms/compute/start": "start",
                       "/lms/compute/stop": "stop"}.get(self.path)
             name = self.path.removeprefix("/lms/workspace/")
-            if action:
+            files = self.path.startswith("/lms/files/")
+            if files:
+                name = self.path.removeprefix("/lms/files/")
+                if not server.compute or not valid_name(name) or self.command not in ("POST", "OPTIONS"):
+                    raise Failure(404)
+            elif action:
                 if not server.compute or self.command not in ("OPTIONS", "GET" if action == "status" else "POST"):
                     raise Failure(404)
             elif (not self.path.startswith("/lms/workspace/") or self.command == "POST"
                   or not BOOK.fullmatch(name)
                   or (server.book and name != server.book.path.stem)
-                  or (not server.book and not re.fullmatch(r"lab-[A-Za-z0-9_-]+-[a-f0-9]{24}", name))):
+                  or (not server.book and not valid_name(name))):
                 raise Failure(404)
             if self.command == "OPTIONS":
                 status = 204
@@ -126,7 +133,16 @@ class Handler(BaseHTTPRequestHandler):
                 auth = self.headers.get("Authorization", "").encode()
                 if not secrets.compare_digest(auth, ("token " + (server.control_token if action else server.token)).encode()):
                     raise Failure(403)
-                if action:
+                if files:
+                    size = int(self.headers.get("Content-Length", "-1"))
+                    if not 0 < size <= LIMIT:
+                        raise Failure(413)
+                    req = json.loads(self.rfile.read(size))
+                    with server.write_lock:
+                        result = file_request(server.root, name, req)
+                    payload = json.dumps(result).encode()
+                    status = 200
+                elif action:
                     payload = json.dumps(server.compute.request(action)).encode()
                     status = 200
                 else:
