@@ -389,8 +389,22 @@ def workspace_dir(name: str, remote: int) -> Result:
     return Result({"version": SCHEMA_VERSION, "path": str(path)})
 
 
-def workspace_files(name: str, body: str) -> Result:
+def workspace_files(name: str, body: str, remote: int = 1) -> Result:
     import json
     from . import workspace_files as files
 
-    return Result({"version": SCHEMA_VERSION, **files.file_request(files.root_for(True), name, json.loads(body))})
+    return Result({"version": SCHEMA_VERSION, **files.file_request(files.root_for(remote), name, json.loads(body))})
+
+
+def lesson_dir(name: str, remote: int, activate: bool = False) -> Result:
+    """Inspect the lesson directory without changing cwd unless explicitly requested."""
+    from . import workspace_files as files
+
+    path = files.folder(files.root_for(remote), name)
+    if activate:
+        os.chdir(path)
+    try:
+        active = os.path.samefile(".", path)
+    except OSError:
+        active = False
+    return Result({"version": SCHEMA_VERSION, "active": active, "path": str(path)})

@@ -226,3 +226,26 @@ def test_attachment_operations(tmp_path):
     assert run("delete", "a", ["data"])["ok"]
     assert run("delete", "b", ["data"])["ok"]
     assert run("delete", "data")["ok"]
+
+
+def test_lesson_directory_opt_in(tmp_path, monkeypatch):
+    from pathlib import Path
+    from lms_kernel import frontend, workspace_files
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(workspace_files, "root_for", lambda remote: tmp_path / ("vm" if remote else "pc"))
+    first = "lab-lesson-" + "a" * 24
+    second = "lab-lesson-" + "b" * 24
+    upload = json.dumps({"op":"upload", "dir":[], "name":"sample.txt", "data":"YWJj"})
+    assert frontend.workspace_files(first, upload, 0).data["ok"]
+    assert not frontend.lesson_dir(first, 0).data["active"]
+    assert Path.cwd() == tmp_path
+    assert frontend.lesson_dir(first, 0, True).data["active"]
+    assert Path("sample.txt").read_text() == "abc"
+    assert not frontend.lesson_dir(second, 0).data["active"]
+    assert not frontend.lesson_dir(first, 1).data["active"]
+    assert Path("sample.txt").read_text() == "abc"
+    assert frontend.lesson_dir(second, 0, True).data["active"]
+    assert not Path("sample.txt").exists()
+    assert frontend.lesson_dir(first, 0, True).data["active"]
+    assert Path("sample.txt").read_text() == "abc"
