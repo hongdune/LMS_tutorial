@@ -1063,7 +1063,7 @@ def test_runtime_info_answers_from_memory(bridge):
     assert r.status_code == 200
     assert r.headers["Access-Control-Allow-Origin"] == ORIGIN
     assert r.json() == {
-        "version": 1, "kind": "colab", "lms_runtime": "0.6.1", "contract": "0.15",
+        "version": 1, "kind": "colab", "lms_runtime": "0.7.0", "contract": "0.15",
         "colab": {"session": SESSION, "machine": "T4"},
     }
     assert r.elapsed.total_seconds() < 1

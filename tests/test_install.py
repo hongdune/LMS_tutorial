@@ -43,8 +43,24 @@ def test_installs_into_home_and_is_safe_to_rerun(tmp_path):
     help_ = subprocess.run([str(link), "--help"], capture_output=True, text=True, timeout=60)
     assert help_.returncode == 0 and "--colab" in help_.stdout
 
+    python = home / ".lms-runtime/venv/bin/python"
+    workspace = home / "LMS/workspace"
+    workspace.mkdir(parents=True)
+    files = {"lesson.ipynb": b'{"cells":[]}', "data.csv": b"x,y\n1,2\n"}
+    for name, content in files.items():
+        (workspace / name).write_bytes(content)
+    subprocess.run([str(python), "-m", "pip", "install", "pyfiglet==1.0.2"], check=True, timeout=180)
+    check = (
+        "from importlib.metadata import version; import pyfiglet, lms_kernel; "
+        "assert version('pyfiglet') == '1.0.2' and pyfiglet.figlet_format('test'); "
+        "assert version('lms-kernel') == lms_kernel.__version__ == '0.7.0'"
+    )
+    subprocess.run([str(python), "-c", check], check=True)
     second = _run(home, "--source", str(REPO), path=path)
     assert second.returncode == 0, second.stdout + second.stderr
+    subprocess.run([str(python), "-c", check], check=True)
+    for name, content in files.items():
+        assert (workspace / name).read_bytes() == content
     assert "이미 설정돼 있음" in second.stdout
     assert (home / ".bashrc").read_text().count(".local/bin") == 1
 
