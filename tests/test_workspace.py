@@ -242,6 +242,12 @@ def test_lesson_directory_opt_in(tmp_path, monkeypatch):
     assert Path.cwd() == tmp_path
     assert frontend.lesson_dir(first, 0, True).data["active"]
     assert Path("sample.txt").read_text() == "abc"
+    monkeypatch.chdir("..")
+    info = frontend.lesson_dir(first, 0).data
+    assert not info["active"]
+    assert info["cwd"] == str(tmp_path / "pc")
+    assert info["path"] == str(tmp_path / "pc" / first)
+    assert frontend.lesson_dir(first, 0, True).data["cwd"] == info["path"]
     assert not frontend.lesson_dir(second, 0).data["active"]
     assert not frontend.lesson_dir(first, 1).data["active"]
     assert Path("sample.txt").read_text() == "abc"

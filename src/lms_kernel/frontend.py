@@ -407,4 +407,8 @@ def lesson_dir(name: str, remote: int, activate: bool = False) -> Result:
         active = os.path.samefile(".", path)
     except OSError:
         active = False
-    return Result({"version": SCHEMA_VERSION, "active": active, "path": str(path)})
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = None
+    return Result({"version": SCHEMA_VERSION, "active": active, "path": str(path), "cwd": cwd})
