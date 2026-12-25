@@ -113,6 +113,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise Failure(404)
             action = {"/lms/compute": "status", "/lms/compute/start": "start",
                       "/lms/compute/stop": "stop"}.get(self.path)
+            gpu = "T4"
+            if self.path.startswith("/lms/compute/start/"):
+                action = "start"
+                gpu = self.path.removeprefix("/lms/compute/start/")
             name = self.path.removeprefix("/lms/workspace/")
             files = self.path.startswith("/lms/files/")
             if files:
@@ -143,7 +147,8 @@ class Handler(BaseHTTPRequestHandler):
                     payload = json.dumps(result).encode()
                     status = 200
                 elif action:
-                    payload = json.dumps(server.compute.request(action)).encode()
+                    expected = self.headers.get("If-Match") if action == "stop" else None
+                    payload = json.dumps(server.compute.request(action, gpu, expected)).encode()
                     status = 200
                 else:
                     book = server.book or Book(server.root, name)

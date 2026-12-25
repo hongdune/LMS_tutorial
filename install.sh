@@ -108,12 +108,9 @@ main() {
         *) printf '지금 열린 터미널에는 아직 적용되지 않았습니다. 터미널을 새로 열거나 다음을 실행하세요:\n  export PATH="$HOME/.local/bin:$PATH"\n' ;;
     esac
     printf '\n다음 단계:\n'
+    printf '  lms-runtime --workspace --origin %s\n' "$site"
     if [ "$want_colab" = 1 ]; then
-        printf '  1. Colab 런타임 받기 (처음 한 번은 Google 로그인 주소가 나옵니다):\n     colab new -s lms --gpu T4\n'
-        printf '  2. 런타임 연결:\n     lms-runtime --colab lms --origin %s\n' "$site"
-        printf '  3. 다 쓰면 반납 (컴퓨트 유닛 절약):\n     colab stop -s lms\n'
-    else
-        printf '  lms-runtime --origin %s\n' "$site"
+        printf '  Colab은 교안의 런타임 설정 또는 노트북 상단에서 할당하세요. 첫 할당 시 이 터미널에서 Google 인증을 진행합니다.\n'
     fi
     if [ -n "$origin" ]; then
         printf '  출력되는 연결 링크를 Ctrl+클릭하면 LMS에 바로 등록됩니다(URL과 Token을 직접 입력해도 됩니다).\n'

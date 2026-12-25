@@ -38,7 +38,7 @@ def test_installs_into_home_and_is_safe_to_rerun(tmp_path):
     assert first.returncode == 0, first.stdout + first.stderr
     link = home / ".local/bin/lms-runtime"
     assert link.resolve() == (home / ".lms-runtime/venv/bin/lms-runtime").resolve()
-    assert "lms-runtime --origin https://lms.test" in first.stdout
+    assert "lms-runtime --workspace --origin https://lms.test" in first.stdout
     assert "건너뜀" in first.stdout  # no --colab
     help_ = subprocess.run([str(link), "--help"], capture_output=True, text=True, timeout=60)
     assert help_.returncode == 0 and "--colab" in help_.stdout

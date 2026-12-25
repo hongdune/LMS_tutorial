@@ -122,6 +122,8 @@ def test_workspace_capabilities(tmp_path):
             assert call(control, server.control_token, origin="https://wrong.test")[0] == 404
             assert call(control + "/start", server.control_token)[0] == 404
             assert call(control + "/start", server.control_token, "POST")[0] == 503
+            assert call(control + "/start/missing", server.control_token, "POST")[0] == 400
+            assert call(control + "/start/L4", server.token, "POST")[0] == 403
             assert call(book + ".bak", server.token)[0] == 404
             assert call(book, server.token, "PUT", data("A"))[0] == 204
             assert call(book[:-1] + "b", server.token)[0] == 204
@@ -133,7 +135,8 @@ def test_workspace_capabilities(tmp_path):
             thread.join()
 
 
-def test_managed_session_lifecycle(monkeypatch):
+@pytest.mark.parametrize("gpu", [None, "T4", "L4", "G4", "A100", "H100"])
+def test_managed_session_lifecycle(monkeypatch, gpu):
     """No real CLI, GPU, or external network, even when Colab is installed."""
     from lms_kernel import workspace_runtime as module
 
@@ -168,13 +171,21 @@ def test_managed_session_lifecycle(monkeypatch):
     monkeypatch.setattr(compute, "_serve", serve)
     monkeypatch.setattr(compute, "_check_port", lambda: None)
     assert not commands and compute.request("status")["state"] == "idle"
-    name = compute.request("start")["session"]
+    with pytest.raises(module.Failure):
+        compute.request("start", "invalid")
+    assert not commands
+    result = compute.request("start", gpu) if gpu else compute.request("start")
+    assert result["gpu"] == (gpu or "T4")
+    name = result["session"]
     assert ready.wait(2)
     with pytest.raises(module.Failure):
         compute.request("start")
-    assert compute.request("stop")["state"] == "stopping"
+    with pytest.raises(module.Failure):
+        compute.request("stop", expected_session="stale-session")
+    assert compute.request("status")["state"] == "ready"
+    assert compute.request("stop", expected_session=name)["state"] == "stopping"
     compute.close()
-    assert commands == [["mock-colab", "new", "-s", name, "--gpu", "T4"],
+    assert commands == [["mock-colab", "new", "-s", name, "--gpu", gpu or "T4"],
                         ["mock-colab", "stop", "-s", name]]
     assert compute.state == "idle"
 

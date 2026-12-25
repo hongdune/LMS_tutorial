@@ -16,6 +16,9 @@ from .launch import InterruptGate, STOP_HINT, _stop_child, build_command, connec
 from .workspace import Failure, make_server
 
 
+GPUS = ("T4", "L4", "G4", "A100", "H100")
+
+
 class Compute:
     """One private CLI session. Do not adopt or stop pre-existing user sessions."""
 
@@ -27,26 +30,32 @@ class Compute:
         self.worker = None
         self.closed = False
         self.state = "idle"
+        self.gpu = None
         self.session = None
         self.bridge_token = None
         self.message = ""
 
-    def request(self, action):
+    def request(self, action, gpu="T4", expected_session=None):
         with self.lock:
             if self.closed:
                 raise Failure(503)
             if action == "start":
+                if gpu not in GPUS:
+                    raise Failure(400)
                 if not self.cli:
                     raise Failure(503)
                 if self.state != "idle" or self.session:
                     raise Failure(409)
                 self.cancel.clear()
+                self.gpu = gpu
                 self.state = "starting"
                 self.message = ""
                 self.session = "lms-" + secrets.token_hex(5)
                 self.worker = threading.Thread(target=self._run, daemon=True)
                 self.worker.start()
             elif action == "stop":
+                if expected_session is not None and expected_session != self.session:
+                    raise Failure(409)
                 if self.state == "unconfirmed":
                     self.state = "stopping"
                     self.worker = threading.Thread(target=self._release, daemon=True)
@@ -57,6 +66,7 @@ class Compute:
             elif action != "status":
                 raise Failure(404)
             return {
+                "gpu": self.gpu, "gpus": GPUS,
                 "state": self.state, "available": bool(self.cli), "session": self.session,
                 "message": self.message, "token": self.bridge_token if self.state == "ready" else None,
             }
@@ -73,10 +83,10 @@ class Compute:
             self._check_port()
             if self.cancel.is_set():
                 return
-            print(f"Colab T4 요청 중: {self.session}. 수동 반납: colab stop -s {self.session}", flush=True)
+            print(f"Colab {self.gpu} 요청 중: {self.session}. 수동 반납: colab stop -s {self.session}", flush=True)
             allocated = True
             # Inherit the terminal for the CLI's initial Google sign-in.
-            with subprocess.Popen([self.cli, "new", "-s", self.session, "--gpu", "T4"]) as proc:
+            with subprocess.Popen([self.cli, "new", "-s", self.session, "--gpu", self.gpu]) as proc:
                 deadline = time.monotonic() + 240
                 while proc.poll() is None:
                     if self.cancel.wait(0.25) or time.monotonic() >= deadline:
@@ -106,7 +116,9 @@ class Compute:
         session = ColabSession(self.session, colab_cmd=self.cli)
         if self.cancel.is_set():
             return
-        await asyncio.wait_for(session.refresh(), 45)
+        info = await asyncio.wait_for(session.refresh(), 45)
+        if info.accelerator.upper() != self.gpu:
+            raise RuntimeError("unexpected GPU allocation")
         if self.cancel.is_set():
             return
         installer = HelperInstaller(session)
@@ -144,6 +156,7 @@ class Compute:
             if ok:
                 self.session = None
                 self.state = "idle"
+                self.gpu = None
             else:
                 self.state = "unconfirmed"
                 print(f"반납 확인 필요: colab stop -s {self.session}", flush=True)
